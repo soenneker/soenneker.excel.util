@@ -10,6 +10,15 @@ namespace Soenneker.Excel.Util.Abstract;
 public interface IExcelUtil
 {
     /// <summary>
+    /// Streams nonempty rows including headers from the named sheet or the first sheet when omitted.
+    /// Row and column numbers are one-based. Text retains whitespace, dates use yyyy-MM-dd and
+    /// integer zero masks preserve leading zeros. Formulas are flagged and never evaluated.
+    /// The caller owns the input stream.
+    /// </summary>
+    IEnumerable<ExcelTextRow> ReadTextRows(System.IO.Stream input, string? sheetName = null,
+        System.Threading.CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Reads data from an Excel worksheet and maps it to a list of objects of type <typeparamref name="T"/>.
     /// </summary>
     /// <typeparam name="T">The type of objects to map the Excel data to. Must have a parameterless constructor.</typeparam>

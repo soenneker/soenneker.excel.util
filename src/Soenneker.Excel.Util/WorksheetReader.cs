@@ -22,7 +22,9 @@ internal sealed class WorksheetReader<[DynamicallyAccessedMembers(DynamicallyAcc
     private CompactSheet? _compact;
     private XmlReader? _xml;
 
-    internal WorksheetReader(ZipArchive zip, string name, CancellationToken token)
+    private readonly ExcelCellFormats? _formats;
+
+    internal WorksheetReader(ZipArchive zip, string? name, CancellationToken token, bool readStyles = false)
     {
         _token = token;
         using XmlReader workbook = Open(Required(zip, "xl/workbook.xml"));
@@ -33,7 +35,7 @@ internal sealed class WorksheetReader<[DynamicallyAccessedMembers(DynamicallyAcc
                 continue;
             if (workbook.LocalName == "workbookPr")
                 _date1904 = workbook.GetAttribute("date1904") is "1" or "true";
-            if (workbook.LocalName == "sheet" && string.Equals(workbook.GetAttribute("name"), name, StringComparison.Ordinal))
+            if (workbook.LocalName == "sheet" && (name == null || string.Equals(workbook.GetAttribute("name"), name, StringComparison.Ordinal)))
             {
                 while (workbook.MoveToNextAttribute())
                     if (workbook.LocalName == "id")
@@ -54,13 +56,20 @@ internal sealed class WorksheetReader<[DynamicallyAccessedMembers(DynamicallyAcc
 
             string? type = relationships.GetAttribute("Type");
             bool shared = type?.EndsWith("/sharedStrings", StringComparison.Ordinal) == true;
-            if (!shared && relationships.GetAttribute("Id") != id)
+            bool styles = readStyles && type?.EndsWith("/styles", StringComparison.Ordinal) == true;
+            if (!shared && !styles && relationships.GetAttribute("Id") != id)
                 continue;
 
             string target = relationships.GetAttribute("Target") ?? throw new InvalidDataException("Missing relationship target.");
             var part = new Uri(new Uri("file:///xl/workbook.xml"), target);
             ZipArchiveEntry entry = Required(zip, Uri.UnescapeDataString(part.AbsolutePath.TrimStart('/')));
-            if (shared)
+            if (styles)
+            {
+                using XmlReader xml = Open(entry);
+                _formats = new ExcelCellFormats();
+                _formats.Load(xml);
+            }
+            else if (shared)
             {
                 using XmlReader strings = Open(entry);
                 if (strings.MoveToContent() == XmlNodeType.Element && int.TryParse(strings.GetAttribute("uniqueCount"), out int count)
@@ -91,6 +100,70 @@ internal sealed class WorksheetReader<[DynamicallyAccessedMembers(DynamicallyAcc
     {
         _compact?.Dispose();
         _xml?.Dispose();
+    }
+
+    internal IEnumerable<ExcelTextRow> ReadTextRows()
+    {
+        using XmlReader xml = Open(_sheet);
+        int number = 0;
+        while (xml.Read())
+        {
+            if (xml.NodeType != XmlNodeType.Element || xml.LocalName != "row")
+                continue;
+
+            _token.ThrowIfCancellationRequested();
+            int next = xml.GetAttribute("r") is { } reference ? XmlConvert.ToInt32(reference) : number + 1;
+            if (next <= number || next > 1048576)
+                throw new InvalidDataException("Invalid worksheet row number.");
+            number = next;
+            if (xml.IsEmptyElement)
+                continue;
+
+            var cells = new Dictionary<int, string>();
+            bool formula = false;
+            int index = -1;
+            int depth = xml.Depth;
+            while (xml.Read() && xml.Depth > depth)
+            {
+                if (xml.NodeType != XmlNodeType.Element || xml.LocalName != "c")
+                    continue;
+
+                int style = xml.GetAttribute("s") is { } s ? XmlConvert.ToInt32(s) : 0;
+                index = Attributes(xml, index + 1, out char type);
+                if (xml.IsEmptyElement)
+                    continue;
+
+                string? value = null;
+                int cellDepth = xml.Depth;
+                while (xml.Read() && xml.Depth > cellDepth)
+                {
+                    if (xml.NodeType != XmlNodeType.Element)
+                        continue;
+                    if (xml.LocalName == "f")
+                        formula = true;
+                    else if (xml.LocalName == "is")
+                        value = ReadText(xml);
+                    else if (xml.LocalName == "v" && !xml.IsEmptyElement)
+                    {
+                        string raw = xml.ReadString();
+                        value = type switch
+                        {
+                            's' => Shared(raw),
+                            'b' => raw is "1" or "true" ? bool.TrueString : bool.FalseString,
+                            'n' => _formats?.Format(raw, style, _date1904) ?? raw,
+                            'd' when DateTimeOffset.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+                                => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                            _ => ExcelText.Decode(raw)
+                        };
+                    }
+                }
+                if (value != null)
+                    cells[index + 1] = value;
+            }
+
+            if (formula || cells.Count > 0)
+                yield return new ExcelTextRow(number, cells, formula);
+        }
     }
 
     internal List<T> ReadAll()

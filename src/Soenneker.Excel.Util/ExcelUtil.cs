@@ -10,6 +10,15 @@ namespace Soenneker.Excel.Util;
 
 public sealed class ExcelUtil(ILogger<ExcelUtil> logger) : IExcelUtil
 {
+    public IEnumerable<ExcelTextRow> ReadTextRows(Stream input, string? sheetName = null, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var archive = new ZipArchive(input, ZipArchiveMode.Read, leaveOpen: true);
+        using var reader = new WorksheetReader<object>(archive, sheetName, cancellationToken, readStyles: true);
+        foreach (ExcelTextRow row in reader.ReadTextRows())
+            yield return row;
+    }
+
     [RequiresDynamicCode("Reading arbitrary collection properties can require runtime generic instantiations.")]
     public List<T> Read<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(string filePath, string sheetName = "Sheet1") where T : new()
     {

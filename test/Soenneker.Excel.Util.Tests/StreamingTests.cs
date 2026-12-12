@@ -30,6 +30,47 @@ public class StreamingTests
     }
 
     [Test]
+    public void Text_rows_preserve_sparse_positions_and_formats_and_identify_formulas()
+    {
+        using var stream = new MemoryStream();
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, true))
+        {
+            void Add(string path, string content)
+            {
+                using var writer = new StreamWriter(zip.CreateEntry(path).Open());
+                writer.Write(content);
+            }
+
+            Add("xl/workbook.xml", """<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><workbookPr date1904="1"/><sheets><sheet name="Data" r:id="a"/></sheets></workbook>""");
+            Add("xl/_rels/workbook.xml.rels", """
+                <Relationships>
+                  <Relationship Id="a" Target="worksheets/data.xml"/>
+                  <Relationship Id="b" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+                </Relationships>
+                """);
+            Add("xl/styles.xml", """
+                <styleSheet><numFmts><numFmt numFmtId="164" formatCode="00000"/></numFmts>
+                <cellXfs><xf numFmtId="0"/><xf numFmtId="164"/><xf numFmtId="14"/></cellXfs></styleSheet>
+                """);
+            Add("xl/worksheets/data.xml", """
+                <worksheet><sheetData>
+                <row r="3"><c r="B3" s="1"><v>1234</v></c><c r="AA3" s="2"><v>1.5</v></c></row>
+                <row r="7"><c r="A7"><f>1+2</f><v>3</v></c></row>
+                <row r="8"><c r="A8"><f/></c></row>
+                </sheetData></worksheet>
+                """);
+        }
+
+        stream.Position = 0;
+        var rows = _excel.ReadTextRows(stream).ToList();
+        rows.Select(row => row.Number).Should().Equal(3, 7, 8);
+        rows[0].Cells[2].Should().Be("01234");
+        rows[0].Cells[27].Should().Be("1904-01-02");
+        rows.Select(row => row.HasFormula).Should().Equal(false, true, true);
+        stream.CanRead.Should().BeTrue();
+    }
+
+    [Test]
     public void Round_trip_preserves_escaped_text_and_nullable_scalars()
     {
         using var stream = new MemoryStream();
@@ -71,6 +112,13 @@ public class StreamingTests
         actual[0].Age.Should().Be(42);
         actual[1].Name.Should().BeEmpty();
         actual[1].Age.Should().Be(2);
+
+        stream.Position = 0;
+        var rows = _excel.ReadTextRows(stream, "People").ToList();
+        rows.Select(row => row.Number).Should().Equal(3, 5, 7);
+        rows[0].Cells[2].Should().Be("Name");
+        rows[0].Cells[28].Should().Be("Name");
+        rows[1].Cells[2].Should().Be("Alice");
     }
 
     [Test]
