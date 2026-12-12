@@ -1,3 +1,5 @@
+using System;
+using System.Globalization;
 using System.Threading.Tasks;
 using Soenneker.Utils.File.Abstract;
 using Soenneker.Excel.Util.Abstract;
@@ -22,6 +24,31 @@ public class ExcelUtilTests : HostedUnitTest
     {
         _fileUtil = Resolve<IFileUtil>(true);
         _excelUtil = Resolve<IExcelUtil>(true);
+    }
+
+    [Test]
+    public void Struct_round_trip_preserves_culture_independent_values_and_text()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.xlsx");
+        CultureInfo previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
+            var original = new Measurement { Amount = 12.5m, Label = "  raw  ", Timestamp = DateTime.UtcNow };
+            _excelUtil.Write<Measurement>([original], path);
+            _excelUtil.Read<Measurement>(path).Should().ContainSingle().Which.Should().Be(original);
+            using var workbook = new XLWorkbook();
+            var sheet = workbook.AddWorksheet("Sheet1");
+            sheet.Cell("C2").Value = "Amount";
+            sheet.Cell("C3").Value = 12.5;
+            workbook.SaveAs(path);
+            _excelUtil.Read<Measurement>(path)[0].Amount.Should().Be(12.5m);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+            File.Delete(path);
+        }
     }
 
     [Test]

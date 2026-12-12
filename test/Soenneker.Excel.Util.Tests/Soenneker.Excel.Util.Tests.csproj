@@ -27,6 +27,7 @@
         <ProjectReference Include="..\..\src\Soenneker.Excel.Util\Soenneker.Excel.Util.csproj" />
     </ItemGroup>
     <ItemGroup>
+        <PackageReference Include="ClosedXML" Version="0.105.1" />
         <PackageReference Include="AwesomeAssertions" Version="9.6.0" />
     </ItemGroup>
   <ItemGroup>

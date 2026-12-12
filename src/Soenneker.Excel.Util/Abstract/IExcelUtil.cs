@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Diagnostics.CodeAnalysis;
 using System.Collections.Generic;
 
@@ -26,4 +27,32 @@ public interface IExcelUtil
     /// <param name="filePath">The full path to the Excel file to create or overwrite.</param>
     /// <param name="sheetName">The name of the worksheet to create. Defaults to <c>Sheet1</c>.</param>
     void Write<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(List<T> objects, string filePath, string sheetName = "Sheet1");
+
+    /// <summary>
+    /// Lazily reads mapped rows from a named .xlsx worksheet. Keep the input open during enumeration.
+    /// Seekable streams avoid buffering the archive. The caller owns the stream.
+    /// </summary>
+    [RequiresDynamicCode("Reading arbitrary collection properties can require runtime generic instantiations.")]
+    IEnumerable<T> ReadRows<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(
+        System.IO.Stream input, string sheetName = "Sheet1", System.Threading.CancellationToken cancellationToken = default) where T : new();
+
+    /// <summary>
+    /// Writes a single .xlsx worksheet in one pass to an empty stream and leaves it open.
+    /// </summary>
+    void Write<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(
+        IEnumerable<T> objects, System.IO.Stream output, string sheetName = "Sheet1", System.Threading.CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Creates an .xlsx file with the specified worksheet compression. Use <see cref="CompressionLevel.Optimal"/>
+    /// for smaller workbooks or <see cref="CompressionLevel.Fastest"/> for throughput (the default overload).
+    /// </summary>
+    void Write<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(
+        List<T> objects, string filePath, CompressionLevel compression, string sheetName = "Sheet1");
+
+    /// <summary>
+    /// Streams an .xlsx workbook with the specified worksheet compression and leaves the output open.
+    /// </summary>
+    void Write<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(
+        IEnumerable<T> objects, System.IO.Stream output, CompressionLevel compression, string sheetName = "Sheet1",
+        System.Threading.CancellationToken cancellationToken = default);
 }
