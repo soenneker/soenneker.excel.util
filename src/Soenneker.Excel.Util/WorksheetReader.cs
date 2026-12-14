@@ -246,7 +246,6 @@ internal sealed class WorksheetReader<[DynamicallyAccessedMembers(DynamicallyAcc
                 {
                     's' => Shared(value),
                     'b' => value is "1" or "true" ? bool.TrueString : bool.FalseString,
-                    'i' => ExcelText.Decode(value.ToString()),
                     _ => null
                 };
                 if (text != null)

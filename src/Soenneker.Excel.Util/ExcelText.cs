@@ -2,7 +2,6 @@ using System;
 using System.Buffers;
 using System.Globalization;
 using System.IO;
-using System.Text;
 
 namespace Soenneker.Excel.Util;
 
@@ -13,7 +12,7 @@ internal static class ExcelText
 
     internal static void Write(StreamWriter writer, ReadOnlySpan<char> value)
     {
-        bool runs = value.IndexOf("_x") >= 0;
+        bool runs = FindEscape(value) >= 0;
         if (runs)
             writer.Write(" t=\"inlineStr\"><is><r><t xml:space=\"preserve\">");
         else if (char.IsWhiteSpace(value[0]) || char.IsWhiteSpace(value[^1]))
@@ -49,23 +48,60 @@ internal static class ExcelText
 
     internal static string Decode(string value)
     {
-        int index = value.IndexOf("_x", StringComparison.Ordinal);
-        if (index < 0)
+        int first = FindEscape(value);
+        if (first < 0)
             return value;
 
-        var result = new StringBuilder(value.Length);
-        result.Append(value, 0, index);
-        for (int i = index; i < value.Length; i++)
+        int size = value.Length;
+        for (int index = first; index >= 0;)
         {
-            if (IsEscape(value.AsSpan(i)))
-            {
-                result.Append((char)ushort.Parse(value.AsSpan(i + 2, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture));
-                i += 6;
-            }
-            else
-                result.Append(value[i]);
+            size -= 6;
+            int next = FindEscape(value.AsSpan(index + 7));
+            index = next < 0 ? -1 : index + 7 + next;
         }
-        return result.ToString();
+
+        return string.Create(size, (value, first), static (destination, state) =>
+            Decode(state.value, destination, state.first));
+    }
+
+    internal static int DecodeInPlace(Span<char> value)
+    {
+        int first = FindEscape(value);
+        return first < 0 ? value.Length : Decode(value, value, first);
+    }
+
+    private static int Decode(ReadOnlySpan<char> source, Span<char> destination, int first)
+    {
+        int written = 0;
+        int index = first;
+        while (index >= 0)
+        {
+            source[..index].CopyTo(destination[written..]);
+            written += index;
+            destination[written++] = (char)ushort.Parse(source.Slice(index + 2, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            source = source[(index + 7)..];
+            index = FindEscape(source);
+        }
+
+        source.CopyTo(destination[written..]);
+        return written + source.Length;
+    }
+
+    private static int FindEscape(ReadOnlySpan<char> value)
+    {
+        int offset = 0;
+        while (offset <= value.Length - 7)
+        {
+            int index = value[offset..].IndexOf("_x");
+            if (index < 0)
+                break;
+            offset += index;
+            if (IsEscape(value[offset..]))
+                return offset;
+            offset += 2;
+        }
+
+        return -1;
     }
 
     private static bool IsEscape(ReadOnlySpan<char> text) =>

@@ -212,6 +212,8 @@ internal sealed class CompactSheet : IDisposable
             size = Unescape(content);
             if (size < 0)
                 return false;
+
+            size = ExcelText.DecodeInPlace(content[..size]);
         }
         else if (content.Contains('&') || size >= 128)
             return false;
