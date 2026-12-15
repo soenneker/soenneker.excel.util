@@ -19,7 +19,7 @@
 
     <ItemGroup>
         <PackageReference Include="Soenneker.Utils.Test" Version="11.0.352" />
-        <PackageReference Include="Soenneker.Tests.HostedUnit" Version="11.0.454" />
+        <PackageReference Include="Soenneker.Tests.HostedUnit" Version="11.0.457" />
         <PackageReference Include="TUnit" Version="1.94.1" />
     </ItemGroup>
 
@@ -31,7 +31,7 @@
         <PackageReference Include="AwesomeAssertions" Version="9.6.0" />
     </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Soenneker.Utils.File" Version="11.0.2400" />
+    <PackageReference Include="Soenneker.Utils.File" Version="11.0.2401" />
   </ItemGroup>
 </Project>
 
