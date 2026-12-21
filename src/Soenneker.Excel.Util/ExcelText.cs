@@ -12,7 +12,8 @@ internal static class ExcelText
 
     internal static void Write(StreamWriter writer, ReadOnlySpan<char> value)
     {
-        bool runs = FindEscape(value) >= 0;
+        int index = value.IndexOfAny(Special);
+        bool runs = index >= 0 && FindEscape(value[index..]) >= 0;
         if (runs)
             writer.Write(" t=\"inlineStr\"><is><r><t xml:space=\"preserve\">");
         else if (char.IsWhiteSpace(value[0]) || char.IsWhiteSpace(value[^1]))
@@ -20,8 +21,7 @@ internal static class ExcelText
         else
             writer.Write(" t=\"inlineStr\"><is><t>");
 
-        int index;
-        while ((index = value.IndexOfAny(Special)) >= 0)
+        while (index >= 0)
         {
             writer.Write(value[..index]);
             value = value[index..];
@@ -38,12 +38,23 @@ internal static class ExcelText
                         writer.Write("</t></r><r><t xml:space=\"preserve\">");
                     break;
                 case '\r': writer.Write("&#13;"); break;
-                default: writer.Write($"_x{(int)value[0]:X4}_"); break;
+                default: WriteEscape(writer, value[0]); break;
             }
             value = value[1..];
+            index = value.IndexOfAny(Special);
         }
         writer.Write(value);
         writer.Write(runs ? "</t></r></is></c>" : "</t></is></c>");
+    }
+
+    private static void WriteEscape(StreamWriter writer, char value)
+    {
+        Span<char> escape = stackalloc char[7];
+        escape[0] = '_';
+        escape[1] = 'x';
+        ((int)value).TryFormat(escape[2..6], out _, "X4", CultureInfo.InvariantCulture);
+        escape[6] = '_';
+        writer.Write(escape);
     }
 
     internal static string Decode(string value)

@@ -12,6 +12,9 @@ namespace Soenneker.Excel.Util;
 
 internal sealed class WorksheetReader<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T> : IDisposable where T : new()
 {
+    private static readonly Uri WorkbookUri = new("file:///xl/workbook.xml");
+    private static readonly XmlReaderSettings ReaderSettings = new() { CloseInput = true, DtdProcessing = DtdProcessing.Prohibit };
+
     private readonly CancellationToken _token;
     private readonly ZipArchiveEntry _sheet;
     private readonly bool _date1904;
@@ -61,7 +64,7 @@ internal sealed class WorksheetReader<[DynamicallyAccessedMembers(DynamicallyAcc
                 continue;
 
             string target = relationships.GetAttribute("Target") ?? throw new InvalidDataException("Missing relationship target.");
-            var part = new Uri(new Uri("file:///xl/workbook.xml"), target);
+            var part = new Uri(WorkbookUri, target);
             ZipArchiveEntry entry = Required(zip, Uri.UnescapeDataString(part.AbsolutePath.TrimStart('/')));
             if (styles)
             {
@@ -94,7 +97,7 @@ internal sealed class WorksheetReader<[DynamicallyAccessedMembers(DynamicallyAcc
         zip.GetEntry(path) ?? throw new InvalidDataException($"Missing workbook part: {path}");
 
     private static XmlReader Open(ZipArchiveEntry entry) =>
-        XmlReader.Create(entry.Open(), new XmlReaderSettings { CloseInput = true, DtdProcessing = DtdProcessing.Prohibit });
+        XmlReader.Create(entry.Open(), ReaderSettings);
 
     public void Dispose()
     {

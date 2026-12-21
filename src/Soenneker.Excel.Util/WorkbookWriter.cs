@@ -15,6 +15,18 @@ internal static class WorkbookWriter
     private const string Rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     private const string PackageRel = "http://schemas.openxmlformats.org/package/2006/relationships";
     private static readonly UTF8Encoding Utf8 = new(false, true);
+    private static readonly XmlWriterSettings WorkbookSettings = new() { Encoding = Utf8 };
+
+    private static readonly byte[] ContentTypes = Utf8.GetBytes("""
+            <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+              <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+              <Default Extension="xml" ContentType="application/xml"/>
+              <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+              <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+            </Types>
+            """);
+    private static readonly byte[] PackageRelationships = Utf8.GetBytes($"""<Relationships xmlns="{PackageRel}"><Relationship Id="rId1" Type="{Rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>""");
+    private static readonly byte[] WorkbookRelationships = Utf8.GetBytes($"""<Relationships xmlns="{PackageRel}"><Relationship Id="rId1" Type="{Rel}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>""");
 
     internal static void Validate<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(IEnumerable<T> objects, string name, CompressionLevel compression)
     {
@@ -36,18 +48,11 @@ internal static class WorkbookWriter
     {
         token.ThrowIfCancellationRequested();
         using var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true);
-        Part(zip, "[Content_Types].xml", """
-            <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-              <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-              <Default Extension="xml" ContentType="application/xml"/>
-              <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
-              <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
-            </Types>
-            """);
-        Part(zip, "_rels/.rels", $"""<Relationships xmlns="{PackageRel}"><Relationship Id="rId1" Type="{Rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>""");
-        Part(zip, "xl/_rels/workbook.xml.rels", $"""<Relationships xmlns="{PackageRel}"><Relationship Id="rId1" Type="{Rel}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>""");
+        Part(zip, "[Content_Types].xml", ContentTypes);
+        Part(zip, "_rels/.rels", PackageRelationships);
+        Part(zip, "xl/_rels/workbook.xml.rels", WorkbookRelationships);
         using (Stream workbook = zip.CreateEntry("xl/workbook.xml", CompressionLevel.Fastest).Open())
-        using (XmlWriter xml = XmlWriter.Create(workbook, new XmlWriterSettings { Encoding = Utf8 }))
+        using (XmlWriter xml = XmlWriter.Create(workbook, WorkbookSettings))
         {
             xml.WriteStartElement("workbook", Main);
             xml.WriteStartElement("sheets", Main);
@@ -61,7 +66,13 @@ internal static class WorkbookWriter
         }
 
         using Stream sheet = zip.CreateEntry("xl/worksheets/sheet1.xml", compression).Open();
-        using var writer = new StreamWriter(sheet, Utf8, 16384);
+        int bufferSize = objects switch
+        {
+            ICollection<T> { Count: <= 64 } => 1024,
+            ICollection<T> { Count: <= 1024 } => 4096,
+            _ => 16384
+        };
+        using var writer = new StreamWriter(sheet, Utf8, bufferSize);
         writer.Write($"""<worksheet xmlns="{Main}"><sheetData><row>""");
         ExcelColumn<T>[] columns = ExcelColumn<T>.Columns;
         // Dense rows always emit a cell (including blanks) for each column.
@@ -91,10 +102,10 @@ internal static class WorkbookWriter
         writer.Write("</sheetData></worksheet>");
     }
 
-    private static void Part(ZipArchive archive, string path, string content)
+    private static void Part(ZipArchive archive, string path, ReadOnlySpan<byte> content)
     {
         using Stream stream = archive.CreateEntry(path, CompressionLevel.Fastest).Open();
-        stream.Write(Utf8.GetBytes(content));
+        stream.Write(content);
     }
 
     internal static void Text(StreamWriter writer, string? text)
