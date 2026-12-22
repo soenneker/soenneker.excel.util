@@ -66,6 +66,15 @@ public class CompactSheetTests
         read.Should().Throw<XmlException>();
     }
 
+    [Test]
+    public void Reads_adjacent_hex_escapes_without_decoding_the_result_twice()
+    {
+        using var stream = new MemoryStream();
+        _excel.Write<Person>([new() { Name = "placeholder" }], stream);
+        ReplaceSheet(stream, xml => xml.Replace("placeholder", "_x0041__x00eF__x005F_x0042__xGGGG_"));
+        _excel.ReadRows<Person>(stream).Single().Name.Should().Be("A\u00ef_x0042__xGGGG_");
+    }
+
     private static void ReplaceSheet(MemoryStream stream, System.Func<string, string> change)
     {
         stream.Position = 0;

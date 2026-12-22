@@ -2,6 +2,7 @@ using System;
 using System.Buffers;
 using System.Globalization;
 using System.IO;
+using System.Runtime.CompilerServices;
 
 namespace Soenneker.Excel.Util;
 
@@ -59,9 +60,21 @@ internal static class ExcelText
 
     internal static string Decode(string value)
     {
-        int first = FindEscape(value);
-        if (first < 0)
+        if (value.Length < 7)
             return value;
+
+        int first = FindEscape(value);
+        return first < 0 ? value : DecodeEscaped(value, first);
+    }
+
+    private static string DecodeEscaped(string value, int first)
+    {
+        if (value.Length <= 256)
+        {
+            Span<char> buffer = stackalloc char[value.Length];
+            int written = Decode(value, buffer, first);
+            return new string(buffer[..written]);
+        }
 
         int size = value.Length;
         for (int index = first; index >= 0;)
@@ -77,10 +90,14 @@ internal static class ExcelText
 
     internal static int DecodeInPlace(Span<char> value)
     {
+        if (value.Length < 7)
+            return value.Length;
+
         int first = FindEscape(value);
         return first < 0 ? value.Length : Decode(value, value, first);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static int Decode(ReadOnlySpan<char> source, Span<char> destination, int first)
     {
         int written = 0;
@@ -89,7 +106,9 @@ internal static class ExcelText
         {
             source[..index].CopyTo(destination[written..]);
             written += index;
-            destination[written++] = (char)ushort.Parse(source.Slice(index + 2, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            // FindEscape already checked all four digits.
+            ReadOnlySpan<char> hex = source.Slice(index + 2, 4);
+            destination[written++] = (char)((Hex(hex[0]) << 12) | (Hex(hex[1]) << 8) | (Hex(hex[2]) << 4) | Hex(hex[3]));
             source = source[(index + 7)..];
             index = FindEscape(source);
         }
@@ -97,6 +116,8 @@ internal static class ExcelText
         source.CopyTo(destination[written..]);
         return written + source.Length;
     }
+
+    private static int Hex(char digit) => digit <= '9' ? digit - '0' : (digit | 32) - 'a' + 10;
 
     private static int FindEscape(ReadOnlySpan<char> value)
     {
