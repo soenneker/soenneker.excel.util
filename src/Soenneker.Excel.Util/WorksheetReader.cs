@@ -19,7 +19,7 @@ internal sealed class WorksheetReader<[DynamicallyAccessedMembers(DynamicallyAcc
     private readonly ZipArchiveEntry _sheet;
     private readonly bool _date1904;
     private readonly List<string> _strings = [];
-    private readonly char[] _buffer = new char[128];
+    private char[]? _buffer;
     private ExcelColumn<T>?[] _map = [];
     private bool _header = true;
     private CompactSheet? _compact;
@@ -351,23 +351,24 @@ internal sealed class WorksheetReader<[DynamicallyAccessedMembers(DynamicallyAcc
     // XmlReader.Value would allocate a reference and a type string per cell.
     private int Attributes(XmlReader xml, int index, out char type)
     {
+        char[] buffer = _buffer ??= new char[128];
         type = 'n';
         while (xml.MoveToNextAttribute())
         {
             if (xml.LocalName == "r")
             {
-                int count = xml.ReadValueChunk(_buffer, 0, 12);
+                int count = xml.ReadValueChunk(buffer, 0, 12);
                 int column = 0;
-                for (int i = 0; i < count && char.IsAsciiLetter(_buffer[i]); i++)
+                for (int i = 0; i < count && char.IsAsciiLetter(buffer[i]); i++)
                 {
-                    column = column * 26 + char.ToUpperInvariant(_buffer[i]) - 'A' + 1;
+                    column = column * 26 + char.ToUpperInvariant(buffer[i]) - 'A' + 1;
                     if (column > 16384)
                         throw new InvalidDataException("Cell outside worksheet bounds.");
                 }
                 index = column - 1;
             }
             else if (xml.LocalName == "t")
-                type = xml.ReadValueChunk(_buffer, 0, 10) == 1 ? _buffer[0] : 't';
+                type = xml.ReadValueChunk(buffer, 0, 10) == 1 ? buffer[0] : 't';
         }
         xml.MoveToElement();
         if ((uint)index >= 16384)
@@ -377,6 +378,7 @@ internal sealed class WorksheetReader<[DynamicallyAccessedMembers(DynamicallyAcc
 
     private ReadOnlySpan<char> ReadCell(XmlReader xml, char type, out string? text, out bool numeric)
     {
+        char[] buffer = _buffer ??= new char[128];
         text = null;
         numeric = type == 'n';
         int depth = xml.Depth;
@@ -394,9 +396,9 @@ internal sealed class WorksheetReader<[DynamicallyAccessedMembers(DynamicallyAcc
             if (!xml.Read() || xml.NodeType is not (XmlNodeType.Text or XmlNodeType.CDATA))
                 return default;
 
-            int length = xml.ReadValueChunk(_buffer, 0, _buffer.Length);
-            ReadOnlySpan<char> value = _buffer.AsSpan(0, length);
-            if (length == _buffer.Length)
+            int length = xml.ReadValueChunk(buffer, 0, buffer.Length);
+            ReadOnlySpan<char> value = buffer.AsSpan(0, length);
+            if (length == buffer.Length)
                 throw new InvalidDataException("Excessively long numeric cell.");
             if (type == 's')
                 return text = Shared(value);
