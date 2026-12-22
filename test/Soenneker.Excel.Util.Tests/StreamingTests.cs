@@ -122,7 +122,9 @@ public class StreamingTests
     }
 
     [Test]
-    public void Reads_rich_inline_text_cached_formulas_and_1904_dates()
+    [Arguments(0)]
+    [Arguments(35)]
+    public void Reads_rich_inline_text_cached_formulas_and_1904_dates(int extraRuns)
     {
         using var stream = new MemoryStream();
         using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, true))
@@ -135,16 +137,17 @@ public class StreamingTests
 
             Add("xl/workbook.xml", """<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><workbookPr date1904="1"/><sheets><sheet name="Sheet1" r:id="abc"/></sheets></workbook>""");
             Add("xl/_rels/workbook.xml.rels", """<Relationships><Relationship Id="abc" Target="/xl/worksheets/other.xml"/></Relationships>""");
-            Add("xl/worksheets/other.xml", """
+            string runs = string.Concat(Enumerable.Repeat("<r><t>_x0041_</t></r>", extraRuns));
+            Add("xl/worksheets/other.xml", $"""
                 <worksheet><sheetData>
                 <row><c t="inlineStr"><is><t>Label</t></is></c><c t="inlineStr"><is><t>Timestamp</t></is></c><c t="inlineStr"><is><t>Amount</t></is></c></row>
-                <row><c t="inlineStr"><is><r><t>Hello </t></r><r><t>there</t></r></is></c><c><v>1.5</v></c><c><f>2+3</f><v>5</v></c></row>
+                <row><c t="inlineStr"><is><r><t>Hello </t></r><r><t>there</t></r><rPh><t>skip</t></rPh>{runs}</is></c><c><v>1.5</v></c><c><f>2+3</f><v>5</v></c></row>
                 </sheetData></worksheet>
                 """);
         }
         stream.Position = 0;
         var row = _excel.ReadRows<Measurement>(stream).Single();
-        row.Label.Should().Be("Hello there");
+        row.Label.Should().Be("Hello there" + new string('A', extraRuns));
         row.Amount.Should().Be(5);
         row.Timestamp.Should().Be(new DateTime(1904, 1, 2, 12, 0, 0));
     }

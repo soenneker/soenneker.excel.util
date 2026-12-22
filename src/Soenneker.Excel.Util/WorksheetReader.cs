@@ -1,10 +1,10 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
-using System.Text;
 using System.Threading;
 using System.Xml;
 
@@ -415,25 +415,55 @@ internal sealed class WorksheetReader<[DynamicallyAccessedMembers(DynamicallyAcc
             return string.Empty;
         int depth = xml.Depth;
         string? first = null;
-        StringBuilder? runs = null;
-        while (xml.Read() && xml.Depth > depth)
+        string? second = null;
+        string[]? runs = null;
+        int count = 0;
+        try
         {
-            if (xml.NodeType != XmlNodeType.Element)
-                continue;
-            if (xml.LocalName == "rPh" && !xml.IsEmptyElement)
+            while (xml.Read() && xml.Depth > depth)
             {
-                int phoneticDepth = xml.Depth;
-                while (xml.Read() && xml.Depth > phoneticDepth) { }
+                if (xml.NodeType != XmlNodeType.Element)
+                    continue;
+                if (xml.LocalName == "rPh" && !xml.IsEmptyElement)
+                {
+                    int phoneticDepth = xml.Depth;
+                    while (xml.Read() && xml.Depth > phoneticDepth) { }
+                }
+                else if (xml.LocalName == "t")
+                {
+                    string run = ExcelText.Decode(xml.ReadString());
+                    if (first == null)
+                        first = run;
+                    else if (second == null)
+                        second = run;
+                    else
+                    {
+                        if (runs == null)
+                        {
+                            runs = ArrayPool<string>.Shared.Rent(8);
+                            runs[count++] = first;
+                            runs[count++] = second;
+                        }
+                        else if (count == runs.Length)
+                        {
+                            string[] larger = ArrayPool<string>.Shared.Rent(count * 2);
+                            runs.CopyTo(larger, 0);
+                            ArrayPool<string>.Shared.Return(runs, clearArray: true);
+                            runs = larger;
+                        }
+                        runs[count++] = run;
+                    }
+                }
             }
-            else if (xml.LocalName == "t")
-            {
-                string run = ExcelText.Decode(xml.ReadString());
-                if (first == null)
-                    first = run;
-                else
-                    (runs ??= new StringBuilder(first)).Append(run);
-            }
+
+            if (runs != null)
+                return string.Concat(runs.AsSpan(0, count));
+            return second == null ? first ?? string.Empty : string.Concat(first, second);
         }
-        return runs?.ToString() ?? first ?? string.Empty;
+        finally
+        {
+            if (runs != null)
+                ArrayPool<string>.Shared.Return(runs, clearArray: true);
+        }
     }
 }
