@@ -1,4 +1,5 @@
-﻿using Microsoft.Extensions.DependencyInjection;
+﻿using Soenneker.Utils.File.Registrars;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Soenneker.Excel.Util.Abstract;
 
@@ -16,6 +17,7 @@ public static class ExcelUtilRegistrar
     /// <returns>The same service collection, so additional registrations can be chained.</returns>
     public static IServiceCollection AddExcelUtilAsSingleton(this IServiceCollection services)
     {
+        services.AddFileUtilAsSingleton();
         services.TryAddSingleton<IExcelUtil, ExcelUtil>();
 
         return services;
@@ -28,6 +30,7 @@ public static class ExcelUtilRegistrar
     /// <returns>The same service collection, so additional registrations can be chained.</returns>
     public static IServiceCollection AddExcelUtilAsScoped(this IServiceCollection services)
     {
+        services.AddFileUtilAsScoped();
         services.TryAddScoped<IExcelUtil, ExcelUtil>();
 
         return services;

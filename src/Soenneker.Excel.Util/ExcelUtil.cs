@@ -1,3 +1,6 @@
+using Soenneker.Utils.MemoryStream;
+using Soenneker.Utils.File.Abstract;
+using Microsoft.Extensions.Logging.Abstractions;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
@@ -8,8 +11,12 @@ using Soenneker.Excel.Util.Abstract;
 
 namespace Soenneker.Excel.Util;
 
-public sealed class ExcelUtil(ILogger<ExcelUtil> logger) : IExcelUtil
+public sealed class ExcelUtil(ILogger<ExcelUtil> logger, IFileUtil fileUtil) : IExcelUtil
 {
+    public ExcelUtil(ILogger<ExcelUtil> logger) : this(logger, new Soenneker.Utils.File.FileUtil(NullLogger<Soenneker.Utils.File.FileUtil>.Instance, new MemoryStreamUtil()))
+    {
+    }
+
     public IEnumerable<ExcelTextRow> ReadTextRows(Stream input, string? sheetName = null, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -25,7 +32,7 @@ public sealed class ExcelUtil(ILogger<ExcelUtil> logger) : IExcelUtil
         if (logger.IsEnabled(LogLevel.Debug))
             logger.LogDebug("Reading worksheet {sheet} from {path}", sheetName, filePath);
 
-        using FileStream input = File.OpenRead(filePath);
+        using FileStream input = fileUtil.OpenRead(filePath);
         using var archive = new ZipArchive(input, ZipArchiveMode.Read);
         using var reader = new WorksheetReader<T>(archive, sheetName, default);
         return reader.ReadAll();
@@ -52,7 +59,7 @@ public sealed class ExcelUtil(ILogger<ExcelUtil> logger) : IExcelUtil
             logger.LogDebug("Writing worksheet {sheet} to {path}", sheetName, filePath);
 
         WorkbookWriter.Validate<T>(objects, sheetName, compression);
-        using FileStream output = File.Create(filePath);
+        using FileStream output = fileUtil.OpenWrite(filePath);
         WorkbookWriter.Write(objects, output, sheetName, compression, default);
     }
 
